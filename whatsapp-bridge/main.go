@@ -1250,12 +1250,13 @@ type SendMessageResponse struct {
 
 // SendMessageRequest represents the request body for the send message API
 type SendMessageRequest struct {
-	Recipient       string `json:"recipient"`
-	Message         string `json:"message"`
-	MediaPath       string `json:"media_path,omitempty"`
-	QuotedMessageID string `json:"quoted_message_id,omitempty"`
-	QuotedSenderJID string `json:"quoted_sender_jid,omitempty"`
-	QuotedContent   string `json:"quoted_content,omitempty"`
+	Recipient       string   `json:"recipient"`
+	Message         string   `json:"message"`
+	MediaPath       string   `json:"media_path,omitempty"`
+	MediaPaths      []string `json:"media_paths,omitempty"`
+	QuotedMessageID string   `json:"quoted_message_id,omitempty"`
+	QuotedSenderJID string   `json:"quoted_sender_jid,omitempty"`
+	QuotedContent   string   `json:"quoted_content,omitempty"`
 	// Mentions lists users to @-mention (phone numbers or JIDs). The message
 	// text must contain a matching "@<number>" token for each entry, or the
 	// mention won't render on recipients' devices.
@@ -2648,8 +2649,35 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			return
 		}
 
-		if req.Message == "" && req.MediaPath == "" {
+		if req.Message == "" && req.MediaPath == "" && len(req.MediaPaths) == 0 {
 			http.Error(w, "Message or media path is required", http.StatusBadRequest)
+			return
+		}
+
+		if len(req.MediaPaths) > 0 {
+			if req.MediaPath != "" || len(req.MediaPaths) < 2 || len(req.MediaPaths) > 100 || req.QuotedMessageID != "" {
+				http.Error(w, "Albums require 2 to 100 images, without media_path or quoted reply", http.StatusBadRequest)
+				return
+			}
+			for i, path := range req.MediaPaths {
+				canonical, pathErr := validateMediaPath(path, allowedMediaRoots)
+				if pathErr != nil {
+					http.Error(w, "Album media path rejected", http.StatusForbidden)
+					return
+				}
+				mediaType, _, _ := classifyMediaPath(canonical)
+				if mediaType != whatsmeow.MediaImage {
+					http.Error(w, "Albums accept images only", http.StatusBadRequest)
+					return
+				}
+				req.MediaPaths[i] = canonical
+			}
+			success, message, id := sendWhatsAppAlbum(client, messageStore, req)
+			w.Header().Set("Content-Type", "application/json")
+			if !success {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+			_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: success, Message: message, ID: id})
 			return
 		}
 

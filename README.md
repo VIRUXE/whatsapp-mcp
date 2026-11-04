@@ -565,6 +565,14 @@ outbox is `~/.local/share/whatsapp-mcp/outbox`, created on bridge startup. Move
 files there before calling `send_file` or `send_audio_message`, or set
 `WHATSAPP_MEDIA_ROOTS` to a colon-separated list of absolute directories.
 
+`POST /api/send` also accepts `media_paths`, an ordered list of 2 to 100 image
+paths, to send one native WhatsApp album. Every path uses the same allow-list.
+Pass the shared caption in `message`; it appears on the first image. Do not
+combine `media_paths` with `media_path` or a quoted reply. Images are uploaded
+before the album is announced. On a send error, delivery may be partial: do
+not retry the album automatically. The response `id` is the album parent ID
+when that send has succeeded, including when a later image fails.
+
 ### Where runtime data is stored
 
 The bridge keeps its runtime state in `store/`, resolved **relative to its
