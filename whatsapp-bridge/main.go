@@ -2346,6 +2346,44 @@ func (store *MessageStore) StoreMediaInfo(id, chatJID, url string, mediaKey, fil
 	return err
 }
 
+// editContent preserves the media type when editing a caption. A Conversation
+// edit for an image is acknowledged by WhatsApp but ignored by recipients.
+func (store *MessageStore) editContent(id, chatJID, text string) (*waProto.Message, error) {
+	var mediaType sql.NullString
+	err := store.db.QueryRow("SELECT media_type FROM messages WHERE id = ? AND chat_jid = ?", id, chatJID).Scan(&mediaType)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if mediaType.String == "" {
+		return &waProto.Message{Conversation: proto.String(text)}, nil
+	}
+	kind, filename, url, key, sha, encSHA, length, err := store.GetMediaInfo(id, chatJID)
+	if err != nil {
+		return nil, err
+	}
+	mimeType := mime.TypeByExtension(filepath.Ext(filename))
+	switch kind {
+	case "image":
+		return &waProto.Message{ImageMessage: &waProto.ImageMessage{
+			Caption: proto.String(text), URL: proto.String(url), Mimetype: proto.String(mimeType),
+			MediaKey: key, FileSHA256: sha, FileEncSHA256: encSHA, FileLength: proto.Uint64(length),
+		}}, nil
+	case "video":
+		return &waProto.Message{VideoMessage: &waProto.VideoMessage{
+			Caption: proto.String(text), URL: proto.String(url), Mimetype: proto.String(mimeType),
+			MediaKey: key, FileSHA256: sha, FileEncSHA256: encSHA, FileLength: proto.Uint64(length),
+		}}, nil
+	case "document":
+		return &waProto.Message{DocumentMessage: &waProto.DocumentMessage{
+			Caption: proto.String(text), URL: proto.String(url), Mimetype: proto.String(mimeType),
+			FileName: proto.String(filename), MediaKey: key, FileSHA256: sha,
+			FileEncSHA256: encSHA, FileLength: proto.Uint64(length),
+		}}, nil
+	default:
+		return nil, fmt.Errorf("cannot edit captions for media type %q", kind)
+	}
+}
+
 // Get media info from the database
 func (store *MessageStore) GetMediaInfo(id, chatJID string) (string, string, string, []byte, []byte, []byte, uint64, error) {
 	var mediaType, filename, url string
@@ -2838,7 +2876,12 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			http.Error(w, fmt.Sprintf("Invalid recipient: %v", err), http.StatusBadRequest)
 			return
 		}
-		msg := client.BuildEdit(chatJID, req.MessageID, &waProto.Message{Conversation: proto.String(req.Message)})
+		content, err := messageStore.editContent(req.MessageID, dbChat, req.Message)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Cannot build edit: %v", err), http.StatusBadRequest)
+			return
+		}
+		msg := client.BuildEdit(chatJID, req.MessageID, content)
 		w.Header().Set("Content-Type", "application/json")
 		resp, err := client.SendMessage(context.Background(), chatJID, msg)
 		if err != nil {

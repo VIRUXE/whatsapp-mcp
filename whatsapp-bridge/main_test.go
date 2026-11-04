@@ -3402,3 +3402,27 @@ func TestStoreChatJID(t *testing.T) {
 		t.Fatalf("group: got %q", got)
 	}
 }
+
+func TestEditImageCaptionPreservesMedia(t *testing.T) {
+	store := newTestMessageStore(t)
+	chat := "120363429607206273@g.us"
+	err := store.StoreMessage("photo", chat, "351918593067", "old caption", time.Now(), true,
+		"image", "card.jpg", "https://example.com/media", []byte("key"), []byte("sha"), []byte("enc"), 123, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited, err := store.editContent("photo", chat, "https://portal.oportobus.pt/servicos/1206")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.GetConversation() != "" || edited.GetImageMessage().GetCaption() != "https://portal.oportobus.pt/servicos/1206" {
+		t.Fatalf("wrong edit type or caption: %v", edited)
+	}
+	if edited.GetImageMessage().GetURL() != "https://example.com/media" || edited.GetImageMessage().GetFileLength() != 123 {
+		t.Fatal("edit lost the original media")
+	}
+	plain, err := store.editContent("missing", chat, "new text")
+	if err != nil || plain.GetConversation() != "new text" {
+		t.Fatalf("text edit: %v, %v", plain, err)
+	}
+}

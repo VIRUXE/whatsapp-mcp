@@ -221,7 +221,7 @@ automatically.
 
 #### `edit_message`
 
-Edit the text of a message you sent. WhatsApp only honours edits within about 15 minutes of sending.
+Edit the text or image, video, or document caption of a message you sent. Media edits preserve the original attachment. WhatsApp only honours edits within about 15 minutes of sending.
 
 **Parameters:**
 
