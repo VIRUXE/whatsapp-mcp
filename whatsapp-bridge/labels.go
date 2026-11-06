@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -45,6 +46,36 @@ func ensureLabelTables(db *sql.DB) error {
 		CREATE INDEX IF NOT EXISTS idx_chat_labels_label ON chat_labels(label_id);
 	`)
 	return err
+}
+
+// clearLabelTables empties labels and chat_labels inside a transaction that
+// first copies them to temp tables on the same connection. The returned
+// done(true) puts the copy back (keeping any rows written since); done(false)
+// just drops it. Either way it must be called once.
+func clearLabelTables(db *sql.DB) (done func(restore bool) error, err error) {
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	_, err = conn.ExecContext(context.Background(), `
+		DROP TABLE IF EXISTS temp.labels_bak; DROP TABLE IF EXISTS temp.chat_labels_bak;
+		CREATE TEMP TABLE labels_bak AS SELECT * FROM labels;
+		CREATE TEMP TABLE chat_labels_bak AS SELECT * FROM chat_labels;
+		DELETE FROM chat_labels; DELETE FROM labels;`)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return func(restore bool) error {
+		defer conn.Close() // temp tables go with the connection
+		if !restore {
+			return nil
+		}
+		_, err := conn.ExecContext(context.Background(), `
+			INSERT OR IGNORE INTO labels SELECT * FROM temp.labels_bak;
+			INSERT OR IGNORE INTO chat_labels SELECT * FROM temp.chat_labels_bak;`)
+		return err
+	}, nil
 }
 
 func handleLabelEdit(store *MessageStore, v *events.LabelEdit) {
@@ -205,15 +236,40 @@ func registerLabelEndpoints(mux *http.ServeMux, auth func(http.HandlerFunc) http
 					return
 				}
 				// A full sync replays every label event; start from empty so
-				// lists and memberships removed meanwhile don't linger.
-				if _, err := store.db.Exec(`DELETE FROM chat_labels; DELETE FROM labels;`); err != nil {
+				// lists and memberships removed meanwhile don't linger. The
+				// copy goes back if the sync fails, so a failed resync never
+				// leaves the bridge with no lists at all.
+				done, err := clearLabelTables(store.db)
+				if err != nil {
 					writeErr(w, http.StatusInternalServerError, err.Error())
 					return
 				}
 				if err := client.FetchAppState(ctx, appstate.WAPatchRegular, true, false); err != nil {
-					writeErr(w, http.StatusBadGateway, fmt.Sprintf("FetchAppState failed: %v", err))
+					if rerr := done(true); rerr != nil {
+						fmt.Printf("labels: restoring lists after a failed resync: %v\n", rerr)
+					}
+					if !errors.Is(err, appstate.ErrMismatchingLTHash) {
+						writeErr(w, http.StatusBadGateway, fmt.Sprintf("FetchAppState failed: %v", err))
+						return
+					}
+					// WhatsApp's copy of the collection doesn't verify, so
+					// every list change would be refused with 409 conflict.
+					// Only the phone holds a good copy: ask it for one.
+					// whatsmeow applies the answer when it arrives.
+					if _, perr := client.SendPeerMessage(context.Background(), whatsmeow.BuildAppStateRecoveryRequest(appstate.WAPatchRegular)); perr != nil {
+						writeErr(w, http.StatusBadGateway, fmt.Sprintf("FetchAppState failed (%v) and the recovery request could not be sent: %v", err, perr))
+						return
+					}
+					fmt.Printf("labels: %v; asked the phone for a recovery copy of regular app state\n", err)
+					w.WriteHeader(http.StatusAccepted)
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{
+						"success":  false,
+						"recovery": "requested",
+						"message":  fmt.Sprintf("%v. Asked the phone for a recovery copy; it arrives asynchronously, read /api/labels again in a minute.", err),
+					})
 					return
 				}
+				_ = done(false)
 			}
 			labels, err := listLabels(ctx, client, store.db)
 			if err != nil {
