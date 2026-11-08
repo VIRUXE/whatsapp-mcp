@@ -3,59 +3,57 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 )
 
-// registerProfilePictureEndpoint adds GET /api/profile-picture?phone=...
-// It answers with the URL of the contact's WhatsApp profile picture, or
-// found:false when they have none or their privacy setting hides it from us.
+// profilePictureStatus maps whatsmeow's profile picture errors to HTTP
+// statuses: no picture is 404, a picture hidden by privacy settings is 403.
+func profilePictureStatus(err error) int {
+	switch {
+	case errors.Is(err, whatsmeow.ErrProfilePictureNotSet):
+		return http.StatusNotFound
+	case errors.Is(err, whatsmeow.ErrProfilePictureUnauthorized):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// registerProfilePictureEndpoint wires GET /api/profile-picture?jid=<user or
+// group JID>, which returns the current profile picture URL and ID.
 func registerProfilePictureEndpoint(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc, client *whatsmeow.Client) {
 	mux.HandleFunc("/api/profile-picture", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		phone := normalizeLookupPhone(r.URL.Query().Get("phone"))
-		if phone == "" {
-			http.Error(w, "phone is required", http.StatusBadRequest)
+		raw := r.URL.Query().Get("jid")
+		jid, err := types.ParseJID(raw)
+		if raw == "" || err != nil || jid.User == "" || jid.Server == "" {
+			http.Error(w, "jid must be a user or group JID (for example 1234567890@s.whatsapp.net)", http.StatusBadRequest)
 			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		writeErr := func(status int, msg string) {
-			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": msg})
 		}
 		if !client.IsConnected() {
-			writeErr(http.StatusServiceUnavailable, "not connected to WhatsApp")
+			http.Error(w, "Not connected to WhatsApp", http.StatusServiceUnavailable)
 			return
 		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		results, err := client.IsOnWhatsApp(ctx, []string{phone})
+		info, err := client.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{})
+		if err == nil && info == nil {
+			err = whatsmeow.ErrProfilePictureNotSet
+		}
+		w.Header().Set("Content-Type", "application/json")
 		if err != nil {
-			writeErr(http.StatusBadGateway, fmt.Sprintf("IsOnWhatsApp failed: %v", err))
+			w.WriteHeader(profilePictureStatus(err))
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}
-		if len(results) == 0 || !results[0].IsIn {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"phone": phone, "on_whatsapp": false, "found": false})
-			return
-		}
-
-		info, err := client.GetProfilePictureInfo(ctx, results[0].JID, &whatsmeow.GetProfilePictureParams{})
-		if err == whatsmeow.ErrProfilePictureNotSet || err == whatsmeow.ErrProfilePictureUnauthorized || (err == nil && info == nil) {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"phone": phone, "on_whatsapp": true, "found": false})
-			return
-		}
-		if err != nil {
-			writeErr(http.StatusBadGateway, fmt.Sprintf("GetProfilePictureInfo failed: %v", err))
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"phone": phone, "on_whatsapp": true, "found": true, "url": info.URL, "id": info.ID})
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": info.URL, "id": info.ID})
 	}))
 }
-
