@@ -1768,6 +1768,13 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			if quotedContent == "" && messageStore != nil {
 				quotedContent = messageStore.GetMessageContent(quotedMsgID, storageJID.String())
 			}
+			if quotedSenderJID == "" && messageStore != nil && client.Store != nil && client.Store.ID != nil {
+				// The caller did not name the quoted sender: a message the
+				// store knows is ours is quoted as ours.
+				if own, _ := messageStore.GetMessageIsFromMe(quotedMsgID, storageJID.String()); own != nil && *own {
+					quotedSenderJID = client.Store.ID.ToNonAD().String()
+				}
+			}
 			ctx.StanzaID = proto.String(quotedMsgID)
 			ctx.Participant = proto.String(quotedSenderJID)
 			ctx.QuotedMessage = &waProto.Message{Conversation: proto.String(quotedContent)}
