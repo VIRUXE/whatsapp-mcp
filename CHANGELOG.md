@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0](https://github.com/VIRUXE/whatsapp-mcp/compare/v0.7.0...v0.8.0) (2026-12-13)
+
+
+### Features
+
+* **bridge:** attach an Open Graph link preview card to outgoing text with a URL ([32b15b7](https://github.com/VIRUXE/whatsapp-mcp/commit/32b15b78e57d4a6d0ad56bebbecb84749b5927f9))
+* **bridge:** forward every media type to the webhook and return the sent id ([74bf26b](https://github.com/VIRUXE/whatsapp-mcp/commit/74bf26b769c62bbfc86c305bd11a58532a0b4b04))
+* **bridge:** GET /api/business-profile tells whether a phone is a WhatsApp Business account ([ec29638](https://github.com/VIRUXE/whatsapp-mcp/commit/ec29638416da9fdf4442c43275129573db03d637))
+* **bridge:** GET /api/profile-picture returns a contact's WhatsApp profile picture URL ([49aa45f](https://github.com/VIRUXE/whatsapp-mcp/commit/49aa45fbaa8aaf8d77e51a8e4f729fd286bb8ffc))
+* **bridge:** group participants endpoint (list/add) ([6f056ca](https://github.com/VIRUXE/whatsapp-mcp/commit/6f056ca10448b17f5e46ee506eb547905fb07dc7))
+* **bridge:** pair with a phone-number code via WHATSAPP_PAIR_PHONE ([194040b](https://github.com/VIRUXE/whatsapp-mcp/commit/194040b6cbb6e8924f4770f484ba547f7f4143e2))
+* **bridge:** POST /api/push-name sets the account's own WhatsApp display name ([361e5a0](https://github.com/VIRUXE/whatsapp-mcp/commit/361e5a0d751fb21878beee78262582e9b8ec58c7))
+* **bridge:** presence heartbeat so WhatsApp keeps the companion logged in ([bd415e0](https://github.com/VIRUXE/whatsapp-mcp/commit/bd415e08621f116f3e1ec84953ccbf7c957300c8))
+* **bridge:** store and forward shared locations and contact cards as text ([dab0a22](https://github.com/VIRUXE/whatsapp-mcp/commit/dab0a22c4351f2613e5f8cefeb4f9c2748b3d6e2))
+* **bridge:** WhatsApp Business lists (labels) over REST ([70f9245](https://github.com/VIRUXE/whatsapp-mcp/commit/70f92451afee75c502183e2ca2d5c8be0c79e60f))
+* edit and delete (revoke) sent messages ([#1](https://github.com/VIRUXE/whatsapp-mcp/issues/1)) ([fbd930e](https://github.com/VIRUXE/whatsapp-mcp/commit/fbd930ed9f2d2e3260421a4d78739ec657516c92))
+
 ## [0.7.0](https://github.com/verygoodplugins/whatsapp-mcp/compare/v0.6.0...v0.7.0) (2026-09-23)
 
 
