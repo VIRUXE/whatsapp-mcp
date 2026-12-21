@@ -63,11 +63,11 @@ func clearLabelTables(db *sql.DB) (done func(restore bool) error, err error) {
 		CREATE TEMP TABLE chat_labels_bak AS SELECT * FROM chat_labels;
 		DELETE FROM chat_labels; DELETE FROM labels;`)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	return func(restore bool) error {
-		defer conn.Close() // temp tables go with the connection
+		defer func() { _ = conn.Close() }() // temp tables go with the connection
 		if !restore {
 			return nil
 		}
@@ -149,7 +149,7 @@ func listLabels(ctx context.Context, client *whatsmeow.Client, db *sql.DB) ([]la
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	labels := []labelRow{}
 	index := map[string]int{}
 	for rows.Next() {
@@ -167,7 +167,7 @@ func listLabels(ctx context.Context, client *whatsmeow.Client, db *sql.DB) ([]la
 	if err != nil {
 		return nil, err
 	}
-	defer assoc.Close()
+	defer func() { _ = assoc.Close() }()
 	for assoc.Next() {
 		var labelID, raw string
 		if err := assoc.Scan(&labelID, &raw); err != nil {

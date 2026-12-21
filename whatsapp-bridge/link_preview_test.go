@@ -30,12 +30,12 @@ func TestBuildLinkPreview(t *testing.T) {
 	pngData := testPNG(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/casos/1", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`<html><head><title>x</title>
+		_, _ = w.Write([]byte(`<html><head><title>x</title>
 <meta property="og:title" content="#1 · Tour &amp; Guimarães">
 <meta property="og:description" content="Tipo: Tour · 10 pax">
 <meta property="og:image" content="/icon.png"></head></html>`))
 	})
-	mux.HandleFunc("/icon.png", func(w http.ResponseWriter, r *http.Request) { w.Write(pngData) })
+	mux.HandleFunc("/icon.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(pngData) })
 	mux.HandleFunc("/gone", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
