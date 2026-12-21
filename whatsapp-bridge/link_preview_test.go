@@ -39,7 +39,7 @@ func TestBuildLinkPreview(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	msg := buildLinkPreview("Ver caso: " + srv.URL + "/casos/1.")
+	msg, large := buildLinkPreview("Ver caso: " + srv.URL + "/casos/1.")
 	if msg == nil {
 		t.Fatal("expected a preview")
 	}
@@ -59,19 +59,26 @@ func TestBuildLinkPreview(t *testing.T) {
 	if thumb.Bounds().Dx() != 300 || thumb.Bounds().Dy() != 300 {
 		t.Errorf("thumbnail size = %v", thumb.Bounds())
 	}
+	full, _, err := image.Decode(bytes.NewReader(large))
+	if err != nil {
+		t.Fatalf("large image not decodable: %v", err)
+	}
+	if full.Bounds().Dx() != 800 || full.Bounds().Dy() != 800 {
+		t.Errorf("large image size = %v (800px source should not be scaled)", full.Bounds())
+	}
 }
 
 func TestBuildLinkPreviewNothingToShow(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
 
-	if buildLinkPreview("sem ligação") != nil {
+	if m, _ := buildLinkPreview("sem ligação"); m != nil {
 		t.Error("no URL should give nil")
 	}
-	if buildLinkPreview(srv.URL+"/gone") != nil {
+	if m, _ := buildLinkPreview(srv.URL + "/gone"); m != nil {
 		t.Error("404 should give nil")
 	}
-	if buildLinkPreview("http://127.0.0.1:1/x") != nil {
+	if m, _ := buildLinkPreview("http://127.0.0.1:1/x"); m != nil {
 		t.Error("unreachable should give nil")
 	}
 }

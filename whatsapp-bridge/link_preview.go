@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"html"
 	"image"
 	"image/jpeg"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	waProto "go.mau.fi/whatsmeow/binary/proto"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -30,6 +33,8 @@ const (
 	linkPreviewImageMax   = 3 << 20
 	linkPreviewThumbEdge  = 300
 	linkPreviewThumbLevel = 75
+	linkPreviewLargeEdge  = 1200
+	linkPreviewLargeLevel = 85
 )
 
 var (
@@ -39,20 +44,49 @@ var (
 	linkPreviewTitleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 )
 
+// linkPreviewFor builds the card for text and, like a phone, uploads its
+// image full size: with only the inline JPEGThumbnail WhatsApp draws the
+// small side thumbnail, with the uploaded one the large card on top. When
+// the upload fails the small card still goes out.
+func linkPreviewFor(client *whatsmeow.Client, text string) *waProto.ExtendedTextMessage {
+	msg, large := buildLinkPreview(text)
+	if msg == nil || large == nil || client == nil {
+		return msg
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(large))
+	if err != nil {
+		return msg
+	}
+	up, err := client.Upload(context.Background(), large, whatsmeow.MediaLinkThumbnail)
+	if err != nil {
+		fmt.Printf("Link preview image upload failed, sending the small card: %v\n", err)
+		return msg
+	}
+	msg.ThumbnailDirectPath = proto.String(up.DirectPath)
+	msg.ThumbnailSHA256 = up.FileSHA256
+	msg.ThumbnailEncSHA256 = up.FileEncSHA256
+	msg.MediaKey = up.MediaKey
+	msg.MediaKeyTimestamp = proto.Int64(time.Now().Unix())
+	msg.ThumbnailWidth = proto.Uint32(uint32(cfg.Width))
+	msg.ThumbnailHeight = proto.Uint32(uint32(cfg.Height))
+	return msg
+}
+
 // buildLinkPreview returns the message to send for text when its first URL
 // yields Open Graph data, or nil when there is no URL or nothing usable, in
-// which case the caller sends plain text as before.
-func buildLinkPreview(text string) *waProto.ExtendedTextMessage {
+// which case the caller sends plain text as before. The second value is the
+// og:image as a JPEG up to linkPreviewLargeEdge, for linkPreviewFor to upload.
+func buildLinkPreview(text string) (*waProto.ExtendedTextMessage, []byte) {
 	link := linkPreviewURLRe.FindString(text)
 	if link == "" {
-		return nil
+		return nil, nil
 	}
 	link = strings.TrimRight(link, ".,;:!?)")
 
 	client := &http.Client{Timeout: linkPreviewTimeout}
 	page, base, ok := fetchLimited(client, link, linkPreviewPageMax)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 
 	og := parseOpenGraph(string(page))
@@ -60,9 +94,10 @@ func buildLinkPreview(text string) *waProto.ExtendedTextMessage {
 		og["og:title"] = og["title"]
 	}
 	if og["og:title"] == "" {
-		return nil
+		return nil, nil
 	}
 
+	var large []byte
 	msg := &waProto.ExtendedTextMessage{
 		Text:        proto.String(text),
 		MatchedText: proto.String(link),
@@ -75,13 +110,14 @@ func buildLinkPreview(text string) *waProto.ExtendedTextMessage {
 	if img := og["og:image"]; img != "" {
 		if ref, err := base.Parse(img); err == nil {
 			if data, _, ok := fetchLimited(client, ref.String(), linkPreviewImageMax); ok {
-				if thumb := makeThumbnail(data); thumb != nil {
+				if thumb := makeThumbnail(data, linkPreviewThumbEdge, linkPreviewThumbLevel); thumb != nil {
 					msg.JPEGThumbnail = thumb
+					large = makeThumbnail(data, linkPreviewLargeEdge, linkPreviewLargeLevel)
 				}
 			}
 		}
 	}
-	return msg
+	return msg, large
 }
 
 func fetchLimited(client *http.Client, target string, max int64) ([]byte, *url.URL, bool) {
@@ -133,9 +169,9 @@ func parseOpenGraph(doc string) map[string]string {
 	return out
 }
 
-// makeThumbnail decodes an image, scales it to fit linkPreviewThumbEdge and
-// re-encodes it as JPEG. It returns nil for anything it cannot decode.
-func makeThumbnail(data []byte) []byte {
+// makeThumbnail decodes an image, scales it to fit edge and re-encodes it as
+// JPEG at quality. It returns nil for anything it cannot decode.
+func makeThumbnail(data []byte, edge, quality int) []byte {
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil
@@ -145,11 +181,11 @@ func makeThumbnail(data []byte) []byte {
 	if w == 0 || h == 0 {
 		return nil
 	}
-	if w > linkPreviewThumbEdge || h > linkPreviewThumbEdge {
+	if w > edge || h > edge {
 		if w >= h {
-			h, w = h*linkPreviewThumbEdge/w, linkPreviewThumbEdge
+			h, w = h*edge/w, edge
 		} else {
-			w, h = w*linkPreviewThumbEdge/h, linkPreviewThumbEdge
+			w, h = w*edge/h, edge
 		}
 		if w < 1 {
 			w = 1
@@ -163,7 +199,7 @@ func makeThumbnail(data []byte) []byte {
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
 
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: linkPreviewThumbLevel}); err != nil {
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return nil
 	}
 	return buf.Bytes()

@@ -1750,13 +1750,13 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			ctx.QuotedMessage = &waProto.Message{Conversation: proto.String(quotedContent)}
 		}
 		ctx.MentionedJID = mentionedJIDs
-		ext := buildLinkPreview(message)
+		ext := linkPreviewFor(client, message)
 		if ext == nil {
 			ext = &waProto.ExtendedTextMessage{Text: proto.String(message)}
 		}
 		ext.ContextInfo = ctx
 		msg.ExtendedTextMessage = ext
-	} else if ext := buildLinkPreview(message); ext != nil {
+	} else if ext := linkPreviewFor(client, message); ext != nil {
 		// WhatsApp draws link cards from data the sender attaches.
 		msg.ExtendedTextMessage = ext
 	} else {
