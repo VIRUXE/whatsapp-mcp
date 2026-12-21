@@ -1277,6 +1277,9 @@ type SendMessageRequest struct {
 	// (capped at 60 s) before the message goes, like a person writing it.
 	// The HTTP call returns only after the message is sent.
 	TypingSeconds float64 `json:"typing_seconds,omitempty"`
+	// LinkPreview false sends a link as plain text, with no card, like
+	// turning the preview off on a phone. Missing means a card, as before.
+	LinkPreview *bool `json:"link_preview,omitempty"`
 }
 
 // MarkReadRequest is the request body for the /api/mark-read endpoint.
@@ -1590,7 +1593,7 @@ func resolveMentionJIDs(client *whatsmeow.Client, mentions []string) []string {
 }
 
 // Function to send a WhatsApp message
-func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string) (bool, string, string) {
+func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string, linkPreview bool) (bool, string, string) {
 	if !client.IsConnected() {
 		return false, "", "Not connected to WhatsApp"
 	}
@@ -1750,13 +1753,16 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			ctx.QuotedMessage = &waProto.Message{Conversation: proto.String(quotedContent)}
 		}
 		ctx.MentionedJID = mentionedJIDs
-		ext := linkPreviewFor(client, message)
+		var ext *waProto.ExtendedTextMessage
+		if linkPreview {
+			ext = linkPreviewFor(client, message)
+		}
 		if ext == nil {
 			ext = &waProto.ExtendedTextMessage{Text: proto.String(message)}
 		}
 		ext.ContextInfo = ctx
 		msg.ExtendedTextMessage = ext
-	} else if ext := linkPreviewFor(client, message); ext != nil {
+	} else if ext := linkPreviewIf(client, message, linkPreview); ext != nil {
 		// WhatsApp draws link cards from data the sender attaches.
 		msg.ExtendedTextMessage = ext
 	} else {
@@ -2747,7 +2753,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		}
 
 		// Send the message
-		success, message, sentID := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, resolvedMediaPath, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions)
+		success, message, sentID := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, resolvedMediaPath, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions, req.LinkPreview == nil || *req.LinkPreview)
 		fmt.Printf("← /api/send success=%v status=%q\n", success, message)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")

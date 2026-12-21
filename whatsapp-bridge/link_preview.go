@@ -44,6 +44,14 @@ var (
 	linkPreviewTitleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 )
 
+// linkPreviewIf is linkPreviewFor when the sender wants a card.
+func linkPreviewIf(client *whatsmeow.Client, text string, want bool) *waProto.ExtendedTextMessage {
+	if !want {
+		return nil
+	}
+	return linkPreviewFor(client, text)
+}
+
 // linkPreviewFor builds the card for text and, like a phone, uploads its
 // image full size: with only the inline JPEGThumbnail WhatsApp draws the
 // small side thumbnail, with the uploaded one the large card on top. When

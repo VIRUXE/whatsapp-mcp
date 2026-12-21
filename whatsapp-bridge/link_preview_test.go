@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -80,5 +81,24 @@ func TestBuildLinkPreviewNothingToShow(t *testing.T) {
 	}
 	if m, _ := buildLinkPreview("http://127.0.0.1:1/x"); m != nil {
 		t.Error("unreachable should give nil")
+	}
+}
+
+func TestLinkPreviewIfOff(t *testing.T) {
+	if got := linkPreviewIf(nil, "https://example.invalid/x", false); got != nil {
+		t.Fatalf("preview built although the sender turned it off: %v", got)
+	}
+}
+
+func TestSendRequestLinkPreviewDefault(t *testing.T) {
+	var on, off SendMessageRequest
+	if err := json.Unmarshal([]byte(`{"recipient":"a","message":"b"}`), &on); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"recipient":"a","message":"b","link_preview":false}`), &off); err != nil {
+		t.Fatal(err)
+	}
+	if !(on.LinkPreview == nil || *on.LinkPreview) || off.LinkPreview == nil || *off.LinkPreview {
+		t.Fatalf("default must keep the card, false must drop it: %v %v", on.LinkPreview, off.LinkPreview)
 	}
 }
