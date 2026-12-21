@@ -22,7 +22,7 @@ func TestExtractTextContent_LocationAndContacts(t *testing.T) {
 		DisplayName: proto.String("Ana Silva"),
 		Vcard:       proto.String("BEGIN:VCARD\nFN:Ana Silva\nTEL;type=CELL;waid=351912345678:+351 912 345 678\nEND:VCARD"),
 	}})
-	if card != "[Contact] Ana Silva +351 912 345 678" {
+	if card != "📇 Ana Silva (+351 912 345 678)" {
 		t.Errorf("contact text = %q", card)
 	}
 }
